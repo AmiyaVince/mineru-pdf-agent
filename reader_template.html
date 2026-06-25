@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PDF 解析结果 - Markdown 阅读器</title>
+<!-- marked.js: Markdown → HTML -->
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<!-- MathJax 3: LaTeX → 数学公式渲染 -->
+<script>
+MathJax = {
+  tex: { inlineMath: [['$','$'], ['\\(','\\)']], displayMath: [['$$','$$'], ['\\[','\\]']] },
+  options: { ignoreHtmlClass: 'no-mathjax' }
+};
+</script>
+<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { display: flex; height: 100vh; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif; }
+
+/* 侧边栏 */
+.sidebar {
+  width: 280px;
+  background: #1e1e2e;
+  color: #cdd6f4;
+  overflow-y: auto;
+  padding: 16px 0;
+  flex-shrink: 0;
+}
+.sidebar h2 {
+  padding: 8px 20px 16px;
+  font-size: 16px;
+  color: #89b4fa;
+  border-bottom: 1px solid #313244;
+  margin-bottom: 8px;
+}
+.sidebar a {
+  display: block;
+  padding: 7px 20px;
+  color: #bac2de;
+  text-decoration: none;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.15s;
+  cursor: pointer;
+}
+.sidebar a:hover, .sidebar a.active {
+  background: #313244;
+  color: #89b4fa;
+}
+
+/* 内容区 */
+.content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 40px 60px;
+  max-width: 960px;
+  background: #fff;
+  color: #1e1e2e;
+  line-height: 1.85;
+  font-size: 15px;
+}
+.content h1 { font-size: 26px; margin: 24px 0 16px; border-bottom: 2px solid #89b4fa; padding-bottom: 8px; }
+.content h2 { font-size: 21px; margin: 20px 0 12px; color: #1e66f5; }
+.content h3 { font-size: 17px; margin: 16px 0 8px; }
+.content p { margin: 8px 0; }
+.content img {
+  max-width: 100%;
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+  margin: 12px 0;
+}
+.content code {
+  background: #eff1f5;
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-size: 0.9em;
+  font-family: "SF Mono", "Consolas", monospace;
+}
+.content pre {
+  background: #1e1e2e;
+  color: #cdd6f4;
+  padding: 16px 20px;
+  border-radius: 8px;
+  overflow-x: auto;
+  margin: 12px 0;
+}
+.content pre code { background: transparent; padding: 0; color: inherit; }
+.content table { border-collapse: collapse; margin: 12px 0; width: 100%; }
+.content th, .content td { border: 1px solid #dce0e8; padding: 8px 12px; text-align: left; }
+.content th { background: #eff1f5; font-weight: 600; }
+.content blockquote {
+  border-left: 3px solid #89b4fa;
+  padding: 4px 16px;
+  color: #5c5f77;
+  margin: 12px 0;
+  background: #f9f9fb;
+}
+.loading {
+  text-align: center;
+  padding: 100px 20px;
+  color: #9ca0b0;
+  font-size: 18px;
+}
+.error { color: #d20f39; padding: 20px; }
+
+/* 响应式 */
+@media (max-width: 768px) {
+  .sidebar { width: 200px; }
+  .content { padding: 20px 24px; }
+}
+</style>
+</head>
+<body>
+
+<div class="sidebar">
+  <h2>📚 文档列表</h2>
+  <nav id="nav"></nav>
+</div>
+
+<div class="content" id="content">
+  <div class="loading">👈 从左侧选择一个文件开始阅读</div>
+</div>
+
+<script>
+// 文件列表由 Python 脚本注入（替换 __FILES_PLACEHOLDER__）
+var FILES = __FILES_PLACEHOLDER__;
+
+// 构建导航
+(function() {
+  var nav = document.getElementById('nav');
+  FILES.forEach(function(f, i) {
+    var name = decodeURIComponent(f.split('/').pop().replace('.md', ''));
+    var a = document.createElement('a');
+    a.textContent = name;
+    a.title = name;
+    a.onclick = function(e) { e.preventDefault(); loadFile(f, a); };
+    nav.appendChild(a);
+  });
+})();
+
+// 加载并渲染 Markdown 文件
+async function loadFile(path, el) {
+  var content = document.getElementById('content');
+  content.innerHTML = '<div class="loading">⏳ 加载中...</div>';
+
+  // 高亮当前选中
+  document.querySelectorAll('.sidebar a').forEach(function(a) { a.classList.remove('active'); });
+  if (el) el.classList.add('active');
+
+  try {
+    var resp = await fetch(path + '?t=' + Date.now());
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    var md = await resp.text();
+
+    // 修正图片路径：images/xxx.jpg → {目录}/images/xxx.jpg
+    var dir = path.substring(0, path.lastIndexOf('/') + 1);
+    md = md.replace(/!\[([^\]]*)\]\(images\//g, '![' + '$1' + '](' + dir + 'images/');
+
+    // 渲染 Markdown → HTML
+    content.innerHTML = marked.parse(md);
+
+    // MathJax 渲染 LaTeX 公式
+    if (window.MathJax) {
+      MathJax.typesetPromise([content]).catch(console.error);
+    }
+  } catch (err) {
+    content.innerHTML = '<div class="error">❌ 加载失败: ' + err.message + '</div>';
+  }
+}
+</script>
+</body>
+</html>
